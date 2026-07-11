@@ -58,5 +58,6 @@ export const createInitialGameState = (tier: Tier = null, scores?: Scores): Game
   currentDare: "",
   dareFor: null,
   dareStatus: null,
-  scores: scores || { X: 0, O: 0, Xchicken: 0, Ochicken: 0 }
+  scores: scores || { X: 0, O: 0, Xchicken: 0, Ochicken: 0 },
+  dareSent: false
 });

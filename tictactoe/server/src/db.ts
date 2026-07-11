@@ -8,8 +8,8 @@ const pool = new Pool({
 
 export const initDB = async (): Promise<void> => {
   if (!process.env.DATABASE_URL) {
-    console.error("CRITICAL: DATABASE_URL is not set. Database persistence is required for room storage.");
-    process.exit(1);
+    console.warn("WARNING: DATABASE_URL is not set. Database persistence is disabled, running in-memory.");
+    return;
   }
 
   try {

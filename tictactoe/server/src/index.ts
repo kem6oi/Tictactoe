@@ -90,11 +90,34 @@ io.on("connection", (socket) => {
     if (winner && winner !== "draw") {
       const loser = winner === "X" ? "O" : "X";
       gameState.dareFor = loser;
-      gameState.currentDare = getRandomDare(gameState.tier);
+      gameState.currentDare = "";
+      gameState.dareSent = false;
     }
 
     gameState.currentTurn = player.symbol === "X" ? "O" : "X";
 
+    saveRoom(room);
+    io.to(room.code).emit("game_update", gameState);
+  });
+
+  socket.on("request_random_dare", (callback) => {
+    const room = findRoomByPlayerId(socket.id);
+    if (!room) return;
+    const randomDare = getRandomDare(room.gameState.tier);
+    if (typeof callback === "function") {
+      callback({ dare: randomDare });
+    }
+  });
+
+  socket.on("send_dare", ({ dare }: { dare: string }) => {
+    const room = findRoomByPlayerId(socket.id);
+    if (!room) return;
+    const { gameState } = room;
+    const player = room.players.find(p => p.id === socket.id);
+    if (!player || player.symbol === gameState.dareFor) return;
+
+    gameState.currentDare = dare;
+    gameState.dareSent = true;
     saveRoom(room);
     io.to(room.code).emit("game_update", gameState);
   });

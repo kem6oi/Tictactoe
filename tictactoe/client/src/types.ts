@@ -28,6 +28,7 @@ export interface GameState {
   dareFor: Symbol | null;
   dareStatus: DareStatus;
   scores: Scores;
+  dareSent?: boolean;
 }
 
 export interface Reaction {
