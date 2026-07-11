@@ -3,8 +3,8 @@ import http from "http";
 import { Server } from "socket.io";
 import cors from "cors";
 import { createRoom, generateRoomCode, getRoom, findRoomByPlayerId, initRooms } from "./roomManager";
-import { checkWinner, createInitialGameState, getRandomDare } from "./gameLogic";
-import { ChatMessage, Symbol, Tier, DareStatus, Room } from "./types";
+import { calcWinner, calcOverallWinner, getOpenBoards, createInitialGameState, getRandomDare } from "./gameLogic";
+import { ChatMessage, Symbol, Tier, DareStatus, Room, SubBoardResult } from "./types";
 import { saveRoomToDB } from "./db";
 
 const app = express();
@@ -58,7 +58,7 @@ io.on("connection", (socket) => {
     room.players.push({ id: socket.id, symbol });
     saveRoom(room);
     socket.join(code);
-    socket.emit("room_joined", { code, symbol, board: room.gameState.board });
+    socket.emit("room_joined", { code, symbol, boards: room.gameState.boards });
 
     // Notify the creator
     socket.to(code).emit("player_joined");
@@ -69,7 +69,7 @@ io.on("connection", (socket) => {
     console.log(`User ${socket.id} joined room ${code} as ${symbol}`);
   });
 
-  socket.on("make_move", ({ index }: { index: number }) => {
+  socket.on("make_move", ({ boardIdx, cellIdx }: { boardIdx: number, cellIdx: number }) => {
     const room = findRoomByPlayerId(socket.id);
     if (!room) return;
 
@@ -78,23 +78,80 @@ io.on("connection", (socket) => {
 
     const { gameState } = room;
 
-    if (gameState.winner || gameState.board[index] || gameState.currentTurn !== player.symbol) {
+    const openBoards = getOpenBoards(gameState.activeBoard, gameState.subResults);
+
+    if (
+      gameState.winner ||
+      !openBoards.has(boardIdx) ||
+      gameState.boards[boardIdx][cellIdx] ||
+      gameState.currentTurn !== player.symbol
+    ) {
       return;
     }
 
-    gameState.board[index] = player.symbol;
-    const { winner, winningIndices } = checkWinner(gameState.board);
-    gameState.winner = winner;
-    gameState.winningIndices = winningIndices;
+    // Place the mark
+    gameState.boards[boardIdx][cellIdx] = player.symbol;
 
-    if (winner && winner !== "draw") {
-      const loser = winner === "X" ? "O" : "X";
-      gameState.dareFor = loser;
-      gameState.currentDare = "";
-      gameState.dareSent = false;
+    // Check if that sub-board is now decided
+    const res = calcWinner(gameState.boards[boardIdx]);
+    if (res) {
+      gameState.subResults[boardIdx] = res;
     }
 
+    // Record history and lastMove
+    gameState.history.push({ boardIdx, cellIdx, player: player.symbol });
+    gameState.lastMove = { boardIdx, cellIdx };
+
+    // Check overall game status
+    const overall = calcOverallWinner(gameState.subResults);
+    if (overall) {
+      gameState.winner = overall.player;
+      gameState.winningIndices = overall.line;
+
+      if (overall.player && overall.player !== "draw") {
+        const loser = overall.player === "X" ? "O" : "X";
+        gameState.dareFor = loser;
+        gameState.currentDare = "";
+        gameState.dareSent = false;
+      }
+    }
+
+    // Determine next active board
+    gameState.activeBoard = gameState.subResults[cellIdx] ? null : cellIdx;
+
+    // Flip turn
     gameState.currentTurn = player.symbol === "X" ? "O" : "X";
+
+    saveRoom(room);
+    io.to(room.code).emit("game_update", gameState);
+  });
+
+  socket.on("undo_move", () => {
+    const room = findRoomByPlayerId(socket.id);
+    if (!room) return;
+
+    const { gameState } = room;
+    if (gameState.history.length === 0 || gameState.winner) return;
+
+    const prev = gameState.history.slice(0, -1);
+    const nb = Array.from({ length: 9 }, () => Array(9).fill(null));
+    const nr: (SubBoardResult | null)[] = Array(9).fill(null);
+    let last: { boardIdx: number; cellIdx: number } | null = null;
+    for (const item of prev) {
+      nb[item.boardIdx][item.cellIdx] = item.player;
+      const r = calcWinner(nb[item.boardIdx]);
+      if (r) nr[item.boardIdx] = r;
+      last = { boardIdx: item.boardIdx, cellIdx: item.cellIdx };
+    }
+    const nextTurn = prev.length % 2 === 0 ? "X" : "O";
+    const nextActive = last ? (nr[last.cellIdx] ? null : last.cellIdx) : null;
+
+    gameState.boards = nb;
+    gameState.subResults = nr;
+    gameState.history = prev;
+    gameState.currentTurn = nextTurn;
+    gameState.activeBoard = nextActive;
+    gameState.lastMove = last;
 
     saveRoom(room);
     io.to(room.code).emit("game_update", gameState);
@@ -172,7 +229,7 @@ io.on("connection", (socket) => {
       room.gameState = createInitialGameState(room.gameState.tier, room.gameState.scores);
       room.rematchRequested.clear();
       saveRoom(room);
-      io.to(room.code).emit("rematch_ready", { board: room.gameState.board });
+      io.to(room.code).emit("rematch_ready", { boards: room.gameState.boards });
       io.to(room.code).emit("game_update", room.gameState);
     } else {
         saveRoom(room);
