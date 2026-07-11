@@ -124,8 +124,8 @@ const App: React.FC = () => {
     socket.emit('send_reaction', { emoji });
   };
 
-  const handleDareStatusUpdate = (status: DareStatus) => {
-    socket.emit('dare_status_update', { status });
+  const handleDareStatusUpdate = (status: DareStatus, response?: string) => {
+    socket.emit('dare_status_update', { status, response });
   };
 
   const handleRequestRematch = () => {
