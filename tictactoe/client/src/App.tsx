@@ -112,8 +112,8 @@ const App: React.FC = () => {
     socket.emit('set_tier', { code: roomCode, tier });
   };
 
-  const handleMakeMove = (index: number) => {
-    socket.emit('make_move', { index });
+  const handleMakeMove = (boardIdx: number, cellIdx: number) => {
+    socket.emit('make_move', { boardIdx, cellIdx });
   };
 
   const handleSendMessage = (text: string) => {
@@ -270,9 +270,14 @@ const App: React.FC = () => {
         <div className="card" style={{ padding: '0', overflow: 'hidden', borderRadius: '12px' }}>
           {gameState && (
             <Board
-              board={gameState.board}
+              boards={gameState.boards}
+              subResults={gameState.subResults}
+              activeBoard={gameState.activeBoard}
+              currentTurn={gameState.currentTurn}
+              winner={gameState.winner}
+              lastMove={gameState.lastMove}
               onCellClick={handleMakeMove}
-              winningIndices={gameState.winningIndices}
+              mySymbol={mySymbol}
               disabled={!!gameState.winner || gameState.currentTurn !== mySymbol}
             />
           )}
@@ -289,6 +294,23 @@ const App: React.FC = () => {
                 </button>
             ))}
         </div>
+
+        {gameState && gameState.history && gameState.history.length > 0 && !gameState.winner && (
+          <button
+            onClick={() => socket.emit('undo_move')}
+            className="primary-button"
+            style={{
+              borderColor: '#666',
+              color: '#aaa',
+              fontSize: 13,
+              padding: '6px 16px',
+              borderRadius: '8px',
+              marginTop: '5px'
+            }}
+          >
+            ↺ Undo Last Move
+          </button>
+        )}
 
         {gameState?.winner === 'draw' && (
             <button className="primary-button" onClick={handleRequestRematch}>rematch →</button>

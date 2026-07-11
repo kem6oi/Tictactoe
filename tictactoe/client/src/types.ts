@@ -18,8 +18,15 @@ export interface ChatMessage {
   timestamp: number;
 }
 
+export interface SubBoardResult {
+  player: Symbol | "DRAW";
+  line: number[] | null;
+}
+
 export interface GameState {
-  board: CellState[];
+  boards: CellState[][];
+  subResults: (SubBoardResult | null)[];
+  activeBoard: number | null;
   currentTurn: Symbol;
   winner: Symbol | "draw" | null;
   winningIndices: number[] | null;
@@ -29,6 +36,8 @@ export interface GameState {
   dareStatus: DareStatus;
   scores: Scores;
   dareSent?: boolean;
+  history: { boardIdx: number, cellIdx: number, player: Symbol }[];
+  lastMove: { boardIdx: number, cellIdx: number } | null;
 }
 
 export interface Reaction {

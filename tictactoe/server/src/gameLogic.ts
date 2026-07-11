@@ -1,6 +1,6 @@
-import { CellState, GameState, Symbol, Tier, Scores } from "./types";
+import { CellState, GameState, Symbol, Tier, Scores, SubBoardResult } from "./types";
 
-const WIN_PATTERNS = [
+export const LINES = [
   [0, 1, 2], [3, 4, 5], [6, 7, 8], // Rows
   [0, 3, 6], [1, 4, 7], [2, 5, 8], // Cols
   [0, 4, 8], [2, 4, 6]             // Diagonals
@@ -28,19 +28,43 @@ export const DARES = {
   ]
 };
 
-export const checkWinner = (board: CellState[]): { winner: Symbol | "draw" | null, winningIndices: number[] | null } => {
-  for (const pattern of WIN_PATTERNS) {
+export const calcWinner = (cells: CellState[]): SubBoardResult | null => {
+  for (const pattern of LINES) {
     const [a, b, c] = pattern;
-    if (board[a] && board[a] === board[b] && board[a] === board[c]) {
-      return { winner: board[a] as Symbol, winningIndices: pattern };
+    if (cells[a] && cells[a] === cells[b] && cells[a] === cells[c]) {
+      return { player: cells[a] as Symbol, line: pattern };
     }
   }
 
-  if (board.every(cell => cell !== null)) {
-    return { winner: "draw", winningIndices: null };
+  if (cells.every(cell => cell !== null)) {
+    return { player: "DRAW", line: null };
   }
 
-  return { winner: null, winningIndices: null };
+  return null;
+};
+
+export const calcOverallWinner = (subResults: (SubBoardResult | null)[]): { player: Symbol | "draw", line: number[] | null } | null => {
+  const flat = subResults.map((r) => (r && r.player !== "DRAW" ? r.player : r ? "DRAW" : null));
+  for (const pattern of LINES) {
+    const [a, b, c] = pattern;
+    if (flat[a] && flat[a] !== "DRAW" && flat[a] === flat[b] && flat[a] === flat[c]) {
+      return { player: flat[a] as Symbol, line: pattern };
+    }
+  }
+  if (flat.every((v) => v !== null)) {
+    return { player: "draw" as const, line: null };
+  }
+  return null;
+};
+
+export const getOpenBoards = (activeBoard: number | null, subResults: (SubBoardResult | null)[]): Set<number> => {
+  const allOpen = subResults
+    .map((r, i) => (r ? null : i))
+    .filter((i) => i !== null) as number[];
+
+  if (activeBoard === null) return new Set(allOpen);
+  if (!subResults[activeBoard]) return new Set([activeBoard]); // must play there
+  return new Set(allOpen); // target was already decided -> free move
 };
 
 export const getRandomDare = (tier: Tier): string => {
@@ -50,7 +74,9 @@ export const getRandomDare = (tier: Tier): string => {
 };
 
 export const createInitialGameState = (tier: Tier = null, scores?: Scores): GameState => ({
-  board: Array(9).fill(null),
+  boards: Array.from({ length: 9 }, () => Array(9).fill(null)),
+  subResults: Array(9).fill(null),
+  activeBoard: null,
   currentTurn: "X",
   winner: null,
   winningIndices: null,
@@ -59,5 +85,7 @@ export const createInitialGameState = (tier: Tier = null, scores?: Scores): Game
   dareFor: null,
   dareStatus: null,
   scores: scores || { X: 0, O: 0, Xchicken: 0, Ochicken: 0 },
-  dareSent: false
+  dareSent: false,
+  history: [],
+  lastMove: null
 });
