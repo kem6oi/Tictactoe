@@ -321,6 +321,7 @@ const App: React.FC = () => {
         messages={messages}
         onSendMessage={handleSendMessage}
         mySymbol={mySymbol!}
+        tier={gameState?.tier || null}
       />
     </div>
   );

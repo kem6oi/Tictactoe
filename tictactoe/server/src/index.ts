@@ -113,6 +113,8 @@ io.on("connection", (socket) => {
         gameState.dareFor = loser;
         gameState.currentDare = "";
         gameState.dareSent = false;
+        // Increment winner's score immediately when determined
+        gameState.scores[overall.player] += 1;
       }
     }
 
@@ -186,9 +188,7 @@ io.on("connection", (socket) => {
     const { gameState } = room;
     gameState.dareStatus = status;
 
-    if (status === "done" && gameState.winner && gameState.winner !== "draw") {
-      gameState.scores[gameState.winner] += 1;
-    } else if (status === "chickened" && gameState.dareFor) {
+    if (status === "chickened" && gameState.dareFor) {
       gameState.scores[`${gameState.dareFor}chicken` as keyof typeof gameState.scores] += 1;
     }
 
