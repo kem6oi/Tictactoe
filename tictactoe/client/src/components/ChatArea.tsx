@@ -1,13 +1,15 @@
 import React, { useRef, useEffect } from 'react';
-import { ChatMessage, Symbol } from '../types';
+import { ChatMessage, Symbol, Tier } from '../types';
+import '../styles/chat.css';
 
 interface ChatAreaProps {
   messages: ChatMessage[];
   onSendMessage: (text: string) => void;
   mySymbol: Symbol;
+  tier: Tier;
 }
 
-const ChatArea: React.FC<ChatAreaProps> = ({ messages, onSendMessage, mySymbol }) => {
+const ChatArea: React.FC<ChatAreaProps> = ({ messages, onSendMessage, mySymbol, tier }) => {
   const [inputText, setInputText] = React.useState('');
   const chatRef = useRef<HTMLDivElement>(null);
 
@@ -24,83 +26,61 @@ const ChatArea: React.FC<ChatAreaProps> = ({ messages, onSendMessage, mySymbol }
     }
   };
 
+  const getContainerClassName = () => {
+    if (!tier) return "chat-container";
+    return `chat-container tier-${tier}`;
+  };
+
   return (
-    <div style={{
-      display: 'flex',
-      flexDirection: 'column',
-      gap: 0,
-      flex: '1 1 260px',
-      minWidth: 240,
-      maxWidth: 320,
-      background: 'var(--card-bg)',
-      borderRadius: 20,
-      overflow: 'hidden',
-      border: '1px solid var(--border-color)'
-    }}>
-      <div className="playfair" style={{ padding: '16px 20px', fontSize: 16, borderBottom: '1px solid var(--border-color)', color: 'var(--text-dim)' }}>
-        chat 💬
+    <div className={getContainerClassName()}>
+      <div className="chat-header">
+        <span className="chat-header-title">
+          <span className="chat-header-glow-dot" style={{
+            backgroundColor: tier ? `var(--${tier}-color)` : 'var(--text-light)',
+            boxShadow: tier ? `0 0 8px var(--${tier}-color)` : 'none'
+          }} />
+          chat 💬
+        </span>
       </div>
-      <div ref={chatRef} style={{
-        flex: 1,
-        overflowY: 'auto',
-        padding: '16px',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 12,
-        minHeight: 260,
-        maxHeight: 320
-      }}>
-        {messages.length === 0 && <div style={{ color: '#444', fontSize: 13, textAlign: 'center', marginTop: 40 }}>say something...</div>}
-        {messages.map((m, i) => (
-          <div key={i} style={{
-            border: '1px solid',
-            borderRadius: 14,
-            padding: '10px 14px',
-            maxWidth: '85%',
-            animation: 'slideUp 0.2s ease-out',
-            alignSelf: m.sender === 'X' ? 'flex-start' : 'flex-end',
-            background: m.sender === 'X' ? 'rgba(232, 160, 191, 0.08)' : 'rgba(255, 215, 0, 0.08)',
-            borderColor: m.sender === 'X' ? 'rgba(232, 160, 191, 0.2)' : 'rgba(255, 215, 0, 0.2)',
-          }}>
-            <div style={{
-              fontSize: 11,
-              fontWeight: 700,
-              letterSpacing: 1,
-              marginBottom: 4,
-              textTransform: 'uppercase',
-              color: m.sender === 'X' ? 'var(--nasty-color)' : 'var(--mild-color)'
-            }}>
-              Player {m.sender} {m.sender === mySymbol ? '(You)' : ''}
+      <div ref={chatRef} className="chat-messages-list">
+        {messages.length === 0 && <div className="chat-empty-state">say something...</div>}
+        {messages.map((m, i) => {
+          const isMine = m.sender === mySymbol;
+          const bubbleClass = `chat-message-bubble ${isMine ? 'message-mine' : 'message-theirs'} message-sender-${m.sender}`;
+
+          return (
+            <div key={i} className={bubbleClass}>
+              <div className="message-meta">
+                <span className={`sender-tag-${m.sender}`}>
+                  Player {m.sender}
+                </span>
+                {isMine && <span className="sender-tag-you">(You)</span>}
+              </div>
+              <div className="message-body-text">{m.text}</div>
+              <div className="message-time">
+                {new Date(m.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+              </div>
             </div>
-            <div style={{ fontSize: 14, lineHeight: 1.5, color: '#ddd' }}>{m.text}</div>
-            <div style={{ fontSize: 10, color: '#555', marginTop: 4, textAlign: 'right' }}>
-              {new Date(m.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-            </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
-      <div style={{ display: 'flex', borderTop: '1px solid var(--border-color)', alignItems: 'center' }}>
+      <div className="chat-input-bar">
         <input
-          style={{
-            flex: 1,
-            background: 'none',
-            border: 'none',
-            outline: 'none',
-            color: 'var(--text-light)',
-            fontFamily: 'DM Sans, sans-serif',
-            fontSize: 14,
-            padding: '14px 20px'
-          }}
+          className="chat-input-text"
           value={inputText}
           onChange={(e) => setInputText(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && handleSend()}
           placeholder="type something..."
         />
         <button
-            onClick={handleSend}
-            style={{ background: 'none', border: 'none', color: 'var(--accent-color)', cursor: 'pointer', fontSize: 20, padding: '0 16px' }}
+          onClick={handleSend}
+          disabled={!inputText.trim()}
+          className="chat-send-btn"
+          style={{
+            color: tier && inputText.trim() ? `var(--${tier}-color)` : inputText.trim() ? 'var(--text-light)' : 'var(--text-muted)'
+          }}
         >
-            →
+          →
         </button>
       </div>
     </div>

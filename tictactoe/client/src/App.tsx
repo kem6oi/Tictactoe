@@ -6,11 +6,12 @@ import ChatArea from './components/ChatArea';
 import InviteCode from './components/InviteCode';
 import DareReveal from './components/DareReveal';
 import FloatingReactions from './components/FloatingReactions';
+import AdminPortal from './components/AdminPortal';
 import { GameState, ChatMessage, Symbol, Tier, Reaction, DareStatus } from './types';
 import './styles/global.css';
 
 const App: React.FC = () => {
-  const [view, setView] = useState<'home' | 'lobby' | 'game' | 'dare'>('home');
+  const [view, setView] = useState<'home' | 'lobby' | 'game' | 'dare' | 'admin'>('home');
   const [roomCode, setRoomCode] = useState('');
   const [mySymbol, setMySymbol] = useState<Symbol | null>(null);
   const [gameState, setGameState] = useState<GameState | null>(null);
@@ -22,6 +23,13 @@ const App: React.FC = () => {
 
   useEffect(() => {
     socket.connect();
+
+    // Check if path is /admin
+    const pathname = window.location.pathname;
+    if (pathname === '/admin') {
+      setView('admin');
+      return;
+    }
 
     // Check for room in URL
     const params = new URLSearchParams(window.location.search);
@@ -139,8 +147,12 @@ const App: React.FC = () => {
       setGameState(null);
       setMessages([]);
       setOpponentJoined(false);
-      window.history.pushState({}, '', window.location.pathname);
+      window.history.pushState({}, '', '/');
   };
+
+  if (view === 'admin') {
+    return <AdminPortal onBackToHome={handleReturnHome} />;
+  }
 
   if (view === 'home') {
     return (
@@ -321,6 +333,7 @@ const App: React.FC = () => {
         messages={messages}
         onSendMessage={handleSendMessage}
         mySymbol={mySymbol!}
+        tier={gameState?.tier || null}
       />
     </div>
   );
