@@ -2,13 +2,118 @@ import express from "express";
 import http from "http";
 import { Server } from "socket.io";
 import cors from "cors";
-import { createRoom, generateRoomCode, getRoom, findRoomByPlayerId, initRooms } from "./roomManager";
+import { createRoom, generateRoomCode, getRoom, findRoomByPlayerId, initRooms, incrementGamesCompleted, getAllRooms, totalRoomsCreatedEver, totalGamesCompletedEver, deleteRoom } from "./roomManager";
 import { calcWinner, calcOverallWinner, getOpenBoards, createInitialGameState, getRandomDare } from "./gameLogic";
 import { ChatMessage, Symbol, Tier, DareStatus, Room, SubBoardResult } from "./types";
 import { saveRoomToDB } from "./db";
 
 const app = express();
 app.use(cors());
+app.use(express.json());
+
+// Admin Auth Middleware
+const adminAuthMiddleware = (req: express.Request, res: express.Response, next: express.NextFunction) => {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || typeof authHeader !== "string") {
+    res.setHeader("WWW-Authenticate", 'Basic realm="Admin Portal"');
+    res.status(401).send("Authentication required");
+    return;
+  }
+
+  try {
+    const parts = authHeader.split(" ");
+    if (parts.length !== 2 || parts[0].toLowerCase() !== "basic") {
+      res.setHeader("WWW-Authenticate", 'Basic realm="Admin Portal"');
+      res.status(401).send("Invalid credentials format");
+      return;
+    }
+
+    const credentials = Buffer.from(parts[1], "base64").toString("ascii").split(":");
+    if (credentials.length !== 2) {
+      res.setHeader("WWW-Authenticate", 'Basic realm="Admin Portal"');
+      res.status(401).send("Invalid credentials format");
+      return;
+    }
+
+    const user = credentials[0];
+    const pass = credentials[1];
+
+    const expectedUser = process.env.ADMIN_USERNAME || "admin";
+    const expectedPass = process.env.ADMIN_PASSWORD || "adminpassword";
+
+    if (user === expectedUser && pass === expectedPass) {
+      next();
+    } else {
+      res.setHeader("WWW-Authenticate", 'Basic realm="Admin Portal"');
+      res.status(401).send("Invalid credentials");
+    }
+  } catch (err) {
+    res.setHeader("WWW-Authenticate", 'Basic realm="Admin Portal"');
+    res.status(401).send("Error validating credentials");
+  }
+};
+
+// Admin Routes
+app.get("/api/admin/rooms", adminAuthMiddleware, (req, res) => {
+  const roomsList = getAllRooms();
+
+  let activePlayersCount = 0;
+  const mappedRooms = roomsList.map(room => {
+    activePlayersCount += room.players.length;
+
+    const gamesInRoom = room.gameState.scores.X + room.gameState.scores.O;
+
+    return {
+      code: room.code,
+      players: room.players.map(p => ({ id: p.id, symbol: p.symbol })),
+      tier: room.gameState.tier,
+      scores: room.gameState.scores,
+      winner: room.gameState.winner,
+      messagesCount: room.messages.length,
+      lastActivity: room.lastActivity,
+      currentTurn: room.gameState.currentTurn,
+      gamesPlayed: gamesInRoom,
+      gameState: room.gameState,
+      messages: room.messages
+    };
+  });
+
+  res.json({
+    activeRoomsCount: roomsList.length,
+    activePlayersCount,
+    lifetimeRoomsCreated: totalRoomsCreatedEver,
+    lifetimeGamesCompleted: totalGamesCompletedEver,
+    rooms: mappedRooms
+  });
+});
+
+app.delete("/api/admin/rooms/:code", adminAuthMiddleware, (req, res) => {
+  const code = req.params.code as string;
+  const room = getRoom(code);
+  if (!room) {
+    return res.status(404).json({ error: "Room not found" });
+  }
+
+  // Notify players in the room via Socket.io
+  io.to(code).emit("error", { message: "This room has been terminated by an administrator." });
+
+  // Force clients in the room to leave
+  const socketsInRoom = io.sockets.adapter.rooms.get(code);
+  if (socketsInRoom) {
+    for (const socketId of socketsInRoom) {
+      const socket = io.sockets.sockets.get(socketId);
+      if (socket) {
+        socket.leave(code);
+      }
+    }
+  }
+
+  // Delete the room
+  deleteRoom(code);
+
+  console.log(`Room ${code} terminated by admin`);
+  res.json({ success: true, message: `Room ${code} successfully terminated` });
+});
 
 const server = http.createServer(app);
 const io = new Server(server, {
@@ -105,6 +210,7 @@ io.on("connection", (socket) => {
     // Check overall game status
     const overall = calcOverallWinner(gameState.subResults);
     if (overall) {
+      const isNewWinner = !gameState.winner;
       gameState.winner = overall.player;
       gameState.winningIndices = overall.line;
 
@@ -114,7 +220,12 @@ io.on("connection", (socket) => {
         gameState.currentDare = "";
         gameState.dareSent = false;
         // Increment winner's score immediately when determined
-        gameState.scores[overall.player] += 1;
+        if (isNewWinner) {
+          gameState.scores[overall.player] += 1;
+          incrementGamesCompleted();
+        }
+      } else if (overall.player === "draw" && isNewWinner) {
+        incrementGamesCompleted();
       }
     }
 

@@ -5,12 +5,24 @@ import { initDB, saveRoomToDB, deleteRoomFromDB, getAllRoomsFromDB } from "./db"
 const rooms = new Map<string, Room>();
 const ROOM_TIMEOUT = 30 * 60 * 1000; // 30 minutes
 
+export let totalRoomsCreatedEver = 0;
+export let totalGamesCompletedEver = 0;
+
+export const incrementGamesCompleted = () => {
+  totalGamesCompletedEver++;
+};
+
+export const getAllRooms = (): Room[] => {
+  return Array.from(rooms.values());
+};
+
 export const initRooms = async () => {
   await initDB();
   const dbRooms = await getAllRoomsFromDB();
   dbRooms.forEach(room => {
     rooms.set(room.code, room);
   });
+  totalRoomsCreatedEver = dbRooms.length;
 
   // Periodically clean up expired rooms
   setInterval(() => {
@@ -49,6 +61,7 @@ export const createRoom = async (code: string, tier: Tier = null): Promise<Room>
     rematchRequested: new Set()
   };
   rooms.set(code, room);
+  totalRoomsCreatedEver++;
   await saveRoomToDB(room);
 
   return room;
