@@ -40,10 +40,38 @@ const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToHome }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedRoom, setSelectedRoom] = useState<AdminRoom | null>(null);
   const [autoRefresh, setAutoRefresh] = useState(true);
+  const [authHeader, setAuthHeader] = useState<string | null>(null);
 
-  const fetchStats = async () => {
+  const fetchStats = async (authOverride?: string) => {
     try {
-      const res = await fetch(`${SERVER_URL}/api/admin/rooms`);
+      const headers: HeadersInit = {};
+      const currentAuth = authOverride || authHeader;
+      if (currentAuth) {
+        headers['Authorization'] = currentAuth;
+      }
+
+      const res = await fetch(`${SERVER_URL}/api/admin/rooms`, { headers });
+
+      if (res.status === 401) {
+        const username = window.prompt("Enter Admin Username:");
+        if (username === null) {
+          setError("Authentication required to access the admin portal.");
+          setLoading(false);
+          return;
+        }
+        const password = window.prompt("Enter Admin Password:");
+        if (password === null) {
+          setError("Authentication required to access the admin portal.");
+          setLoading(false);
+          return;
+        }
+
+        const credentialsBase64 = `Basic ${btoa(`${username}:${password}`)}`;
+        setAuthHeader(credentialsBase64);
+        await fetchStats(credentialsBase64);
+        return;
+      }
+
       if (!res.ok) {
         throw new Error(`Failed to fetch admin stats: ${res.statusText}`);
       }
@@ -74,8 +102,13 @@ const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToHome }) => {
     }
 
     try {
+      const headers: HeadersInit = {};
+      if (authHeader) {
+        headers['Authorization'] = authHeader;
+      }
       const res = await fetch(`${SERVER_URL}/api/admin/rooms/${code}`, {
         method: 'DELETE',
+        headers
       });
       if (!res.ok) {
         throw new Error(`Failed to terminate room: ${res.statusText}`);
@@ -140,7 +173,7 @@ const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToHome }) => {
         </div>
         <div style={{ display: 'flex', gap: '12px' }}>
           <button
-            onClick={fetchStats}
+            onClick={() => fetchStats()}
             style={{
               padding: '8px 16px',
               backgroundColor: '#1e293b',

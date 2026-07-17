@@ -11,8 +11,50 @@ const app = express();
 app.use(cors());
 app.use(express.json());
 
+// Admin Auth Middleware
+const adminAuthMiddleware = (req: express.Request, res: express.Response, next: express.NextFunction) => {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || typeof authHeader !== "string") {
+    res.setHeader("WWW-Authenticate", 'Basic realm="Admin Portal"');
+    res.status(401).send("Authentication required");
+    return;
+  }
+
+  try {
+    const parts = authHeader.split(" ");
+    if (parts.length !== 2 || parts[0].toLowerCase() !== "basic") {
+      res.setHeader("WWW-Authenticate", 'Basic realm="Admin Portal"');
+      res.status(401).send("Invalid credentials format");
+      return;
+    }
+
+    const credentials = Buffer.from(parts[1], "base64").toString("ascii").split(":");
+    if (credentials.length !== 2) {
+      res.setHeader("WWW-Authenticate", 'Basic realm="Admin Portal"');
+      res.status(401).send("Invalid credentials format");
+      return;
+    }
+
+    const user = credentials[0];
+    const pass = credentials[1];
+
+    const expectedUser = process.env.ADMIN_USERNAME || "admin";
+    const expectedPass = process.env.ADMIN_PASSWORD || "adminpassword";
+
+    if (user === expectedUser && pass === expectedPass) {
+      next();
+    } else {
+      res.setHeader("WWW-Authenticate", 'Basic realm="Admin Portal"');
+      res.status(401).send("Invalid credentials");
+    }
+  } catch (err) {
+    res.setHeader("WWW-Authenticate", 'Basic realm="Admin Portal"');
+    res.status(401).send("Error validating credentials");
+  }
+};
+
 // Admin Routes
-app.get("/api/admin/rooms", (req, res) => {
+app.get("/api/admin/rooms", adminAuthMiddleware, (req, res) => {
   const roomsList = getAllRooms();
 
   let activePlayersCount = 0;
@@ -45,8 +87,8 @@ app.get("/api/admin/rooms", (req, res) => {
   });
 });
 
-app.delete("/api/admin/rooms/:code", (req, res) => {
-  const { code } = req.params;
+app.delete("/api/admin/rooms/:code", adminAuthMiddleware, (req, res) => {
+  const code = req.params.code as string;
   const room = getRoom(code);
   if (!room) {
     return res.status(404).json({ error: "Room not found" });
