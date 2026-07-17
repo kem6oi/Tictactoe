@@ -24,9 +24,9 @@ const App: React.FC = () => {
   useEffect(() => {
     socket.connect();
 
-    // Check if path is /admin
+    // Check if path is /admin, /admin/login, or /login
     const pathname = window.location.pathname;
-    if (pathname === '/admin') {
+    if (pathname === '/admin' || pathname === '/admin/login' || pathname === '/login') {
       setView('admin');
       return;
     }

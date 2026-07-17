@@ -40,7 +40,17 @@ const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToHome }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedRoom, setSelectedRoom] = useState<AdminRoom | null>(null);
   const [autoRefresh, setAutoRefresh] = useState(true);
-  const [authHeader, setAuthHeader] = useState<string | null>(null);
+  const [authHeader, setAuthHeader] = useState<string | null>(() => {
+    return sessionStorage.getItem('admin_auth');
+  });
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
+    return !!sessionStorage.getItem('admin_auth');
+  });
+
+  const [loginUsername, setLoginUsername] = useState('');
+  const [loginPassword, setLoginPassword] = useState('');
+  const [loginError, setLoginError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const fetchStats = async (authOverride?: string) => {
     try {
@@ -53,22 +63,11 @@ const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToHome }) => {
       const res = await fetch(`${SERVER_URL}/api/admin/rooms`, { headers });
 
       if (res.status === 401) {
-        const username = window.prompt("Enter Admin Username:");
-        if (username === null) {
-          setError("Authentication required to access the admin portal.");
-          setLoading(false);
-          return;
-        }
-        const password = window.prompt("Enter Admin Password:");
-        if (password === null) {
-          setError("Authentication required to access the admin portal.");
-          setLoading(false);
-          return;
-        }
-
-        const credentialsBase64 = `Basic ${btoa(`${username}:${password}`)}`;
-        setAuthHeader(credentialsBase64);
-        await fetchStats(credentialsBase64);
+        sessionStorage.removeItem('admin_auth');
+        setAuthHeader(null);
+        setIsAuthenticated(false);
+        setError("Session expired or invalid credentials.");
+        setLoading(false);
         return;
       }
 
@@ -78,6 +77,7 @@ const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToHome }) => {
       const json = await res.json();
       setData(json);
       setError(null);
+      setIsAuthenticated(true);
 
       // If a room was currently selected, update its reference from the fresh data
       if (selectedRoom) {
@@ -93,6 +93,50 @@ const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToHome }) => {
       setError(err.message || 'Error fetching administration telemetry.');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleLoginSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!loginUsername || !loginPassword) {
+      setLoginError("Please enter both username and password.");
+      return;
+    }
+
+    setIsSubmitting(true);
+    setLoginError(null);
+
+    try {
+      const credentialsBase64 = `Basic ${btoa(`${loginUsername}:${loginPassword}`)}`;
+      const res = await fetch(`${SERVER_URL}/api/admin/rooms`, {
+        headers: {
+          'Authorization': credentialsBase64
+        }
+      });
+
+      if (res.status === 401) {
+        setLoginError("Invalid username or password.");
+        setIsSubmitting(false);
+        return;
+      }
+
+      if (!res.ok) {
+        throw new Error(`Server returned ${res.status}: ${res.statusText}`);
+      }
+
+      const json = await res.json();
+
+      // Success!
+      sessionStorage.setItem('admin_auth', credentialsBase64);
+      setAuthHeader(credentialsBase64);
+      setIsAuthenticated(true);
+      setData(json);
+      setError(null);
+    } catch (err: any) {
+      console.error(err);
+      setLoginError(err.message || "Failed to authenticate with server.");
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -122,14 +166,18 @@ const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToHome }) => {
   };
 
   useEffect(() => {
-    fetchStats();
-  }, []);
+    if (isAuthenticated) {
+      fetchStats();
+    } else {
+      setLoading(false);
+    }
+  }, [isAuthenticated]);
 
   useEffect(() => {
-    if (!autoRefresh) return;
+    if (!autoRefresh || !isAuthenticated) return;
     const interval = setInterval(fetchStats, 5000); // refresh every 5 seconds
     return () => clearInterval(interval);
-  }, [autoRefresh, selectedRoom]);
+  }, [autoRefresh, selectedRoom, isAuthenticated]);
 
   const filteredRooms = data?.rooms.filter(room =>
     room.code.toLowerCase().includes(searchQuery.toLowerCase())
@@ -139,6 +187,179 @@ const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToHome }) => {
     const date = new Date(timestamp);
     return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) + ' ' + date.toLocaleDateString();
   };
+
+  if (!isAuthenticated) {
+    return (
+      <div style={{
+        backgroundColor: '#0f0f14',
+        minHeight: '100vh',
+        display: 'flex',
+        justifyContent: 'center',
+        alignItems: 'center',
+        padding: '24px',
+        boxSizing: 'border-box',
+        backgroundImage: 'url("data:image/svg+xml,%3Csvg viewBox=\'0 0 200 200\' xmlns=\'http://www.w3.org/2000/svg\'%3E%3Cfilter id=\'noise\'%3E%3CfeTurbulence type=\'fractalNoise\' baseFrequency=\'0.65\' numOctaves=\'3\' stitchTiles=\'stitch\'/%3E%3C/filter%3E%3Crect width=\'100%25\' height=\'100%25\' filter=\'url(%23noise)\' opacity=\'0.04\'/%3E%3C/svg%3E")',
+        fontFamily: "'DM Sans', sans-serif",
+        color: '#f0e6d3',
+        width: '100%'
+      }}>
+        <div style={{
+          backgroundColor: '#1a1a24',
+          border: '1px solid #2a2a3a',
+          borderRadius: '20px',
+          padding: '40px',
+          width: '100%',
+          maxWidth: '420px',
+          boxShadow: '0 10px 30px rgba(0, 0, 0, 0.5), 0 0 40px rgba(255, 140, 66, 0.05)',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '24px'
+        }}>
+          <div style={{ textAlign: 'center' }}>
+            <h2 className="playfair" style={{
+              fontSize: '32px',
+              fontWeight: 700,
+              color: '#f0e6d3',
+              marginBottom: '8px',
+              letterSpacing: '-0.02em'
+            }}>portal login</h2>
+            <p style={{ color: '#888', fontSize: '14px', lineHeight: 1.5 }}>
+              Enter administrator credentials to access the management panel
+            </p>
+          </div>
+
+          <form onSubmit={handleLoginSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+              <label htmlFor="username" style={{
+                color: '#888',
+                fontSize: '12px',
+                fontWeight: 600,
+                textTransform: 'uppercase',
+                letterSpacing: '0.05em'
+              }}>Username</label>
+              <input
+                id="username"
+                type="text"
+                value={loginUsername}
+                onChange={(e) => setLoginUsername(e.target.value)}
+                autoComplete="username"
+                style={{
+                  backgroundColor: '#0f0f14',
+                  border: '1px solid #2a2a3a',
+                  borderRadius: '10px',
+                  padding: '12px 16px',
+                  color: '#f0e6d3',
+                  fontSize: '14px',
+                  outline: 'none',
+                  transition: 'border-color 0.2s, box-shadow 0.2s'
+                }}
+                className="admin-input"
+              />
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+              <label htmlFor="password" style={{
+                color: '#888',
+                fontSize: '12px',
+                fontWeight: 600,
+                textTransform: 'uppercase',
+                letterSpacing: '0.05em'
+              }}>Password</label>
+              <input
+                id="password"
+                type="password"
+                value={loginPassword}
+                onChange={(e) => setLoginPassword(e.target.value)}
+                autoComplete="current-password"
+                style={{
+                  backgroundColor: '#0f0f14',
+                  border: '1px solid #2a2a3a',
+                  borderRadius: '10px',
+                  padding: '12px 16px',
+                  color: '#f0e6d3',
+                  fontSize: '14px',
+                  outline: 'none',
+                  transition: 'border-color 0.2s, box-shadow 0.2s'
+                }}
+                className="admin-input"
+              />
+            </div>
+
+            {loginError && (
+              <div style={{
+                backgroundColor: 'rgba(239, 68, 68, 0.1)',
+                border: '1px solid #ef4444',
+                borderRadius: '8px',
+                padding: '12px',
+                color: '#fca5a5',
+                fontSize: '13px',
+                textAlign: 'center',
+                lineHeight: 1.4
+              }}>
+                {loginError}
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={isSubmitting}
+              style={{
+                backgroundColor: 'transparent',
+                border: '1px solid var(--spicy-color)',
+                color: 'var(--spicy-color)',
+                padding: '14px',
+                borderRadius: '100px',
+                fontSize: '15px',
+                fontWeight: 600,
+                cursor: 'pointer',
+                transition: 'all 0.2s ease',
+                marginTop: '8px',
+                width: '100%'
+              }}
+              className="admin-login-btn"
+            >
+              {isSubmitting ? 'Authenticating...' : 'Sign In →'}
+            </button>
+          </form>
+
+          <div style={{ textAlign: 'center', marginTop: '8px' }}>
+            <button
+              onClick={onBackToHome}
+              style={{
+                background: 'none',
+                border: 'none',
+                color: '#666',
+                fontSize: '13px',
+                textDecoration: 'underline',
+                cursor: 'pointer',
+                transition: 'color 0.2s'
+              }}
+              onMouseEnter={(e) => (e.currentTarget.style.color = '#888')}
+              onMouseLeave={(e) => (e.currentTarget.style.color = '#666')}
+            >
+              ← Back to game home
+            </button>
+          </div>
+        </div>
+
+        <style>{`
+          .admin-input:focus {
+            border-color: var(--spicy-color) !important;
+            box-shadow: 0 0 10px rgba(255, 140, 66, 0.15) !important;
+          }
+          .admin-login-btn:hover:not(:disabled) {
+            background-color: rgba(255, 140, 66, 0.1) !important;
+            transform: translateY(-2px);
+            box-shadow: 0 0 20px rgba(255, 140, 66, 0.2) !important;
+          }
+          .admin-login-btn:disabled {
+            opacity: 0.5;
+            cursor: default;
+          }
+        `}</style>
+      </div>
+    );
+  }
 
   return (
     <div style={{
@@ -187,6 +408,27 @@ const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToHome }) => {
             }}
           >
             Refresh Now
+          </button>
+          <button
+            onClick={() => {
+              sessionStorage.removeItem('admin_auth');
+              setAuthHeader(null);
+              setIsAuthenticated(false);
+              setData(null);
+              setError(null);
+            }}
+            style={{
+              padding: '8px 16px',
+              backgroundColor: '#334155',
+              border: '1px solid #475569',
+              borderRadius: '6px',
+              color: '#cbd5e1',
+              fontSize: '13px',
+              fontWeight: 500,
+              cursor: 'pointer'
+            }}
+          >
+            Log Out
           </button>
           <button
             onClick={onBackToHome}
